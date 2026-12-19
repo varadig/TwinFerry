@@ -128,11 +128,11 @@ func (u *UI) deleteSite(s config.Site) {
 				}
 				// Removing the secret may reach the OS keychain, which can block.
 				secrets := u.opts.Store.Secrets()
-				go func() {
+				u.keychain.Go(func() {
 					if err := secrets.Delete(s.ID); err != nil {
 						u.opts.Log.Warn("delete secret", "site", s.ID, "error", err)
 					}
-				}()
+				})
 			}},
 			{label: "~C~ancel"},
 		}}, 1)
@@ -229,7 +229,7 @@ func (u *UI) storeSecret(site config.Site, secret string, remembered bool) {
 		return
 	}
 	secrets := u.opts.Store.Secrets()
-	go func() {
+	u.keychain.Go(func() {
 		var err error
 		if forget {
 			err = secrets.Delete(site.ID)
@@ -239,5 +239,5 @@ func (u *UI) storeSecret(site config.Site, secret string, remembered bool) {
 		if err != nil {
 			u.post(func() { u.showError("Password not stored", err) })
 		}
-	}()
+	})
 }

@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -78,7 +79,9 @@ type UI struct {
 	w, h      int
 	dragPane  int // pane a mouse button went down in, or -1
 	clipboard []byte
-	title     string
+	// keychain tracks writes that must finish before the program exits.
+	keychain sync.WaitGroup
+	title    string
 }
 
 // New builds the interface. ctx bounds every background operation.
@@ -116,6 +119,7 @@ func (u *UI) Start(left, right string) {
 func (u *UI) Close() {
 	u.stop()
 	u.queue.Close()
+	u.keychain.Wait()
 	for _, s := range u.sessions {
 		_ = s.fs.Close()
 		_ = s.conn.Close()
