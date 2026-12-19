@@ -1,0 +1,6 @@
+*.exe
+*.test
+*.out
+/dist/
+TwinFerry-data/
+/release/

@@ -1,0 +1,102 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: windows-latest, devkit: x64, sha256: 4b83a2d99084cd47a63d7845cfcf6cb21423a2b941ef59f7b17d152d82e3333a }
+          - { arch: "386", runner: windows-latest, devkit: x86, sha256: 58deaaa79fea67fea6ee87e3af4bd10bf82d185980acb9ec2477d3bb3a81df9e }
+          - { arch: arm64, runner: windows-11-arm, devkit: "", sha256: "" }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: C compiler (w64devkit)
+        if: matrix.devkit != ''
+        shell: bash
+        run: |
+          file="w64devkit-${{ matrix.devkit }}-2.12.1.7z.exe"
+          curl -sSfL -o "$RUNNER_TEMP/$file" "https://github.com/skeeto/w64devkit/releases/download/v2.12.1/$file"
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/$file" | sha256sum -c
+          7z x -bd -o"$RUNNER_TEMP/devkit" "$RUNNER_TEMP/$file" >/dev/null
+          cygpath -w "$RUNNER_TEMP/devkit/w64devkit/bin" >> "$GITHUB_PATH"
+      - name: C compiler (llvm-mingw)
+        if: matrix.devkit == ''
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANGARM64
+          install: mingw-w64-clang-aarch64-clang
+      - name: Put llvm-mingw on PATH
+        if: matrix.devkit == ''
+        shell: pwsh
+        run: |
+          "${{ steps.msys2.outputs.msys2-location }}\clangarm64\bin" >> $env:GITHUB_PATH
+          "CC=clang" >> $env:GITHUB_ENV
+      - name: Build
+        shell: bash
+        env:
+          GOARCH: ${{ matrix.arch }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -H windowsgui -X main.version=$version" -o out/TwinFerry.exe ./cmd/twinferry
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o out/twinferry-sh.exe ./cmd/twinferry-sh
+          bash packaging/package.sh "$version" windows "$GOARCH" out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-${{ matrix.arch }}
+          path: release/*.zip
+
+  linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-22.04 }
+          - { arch: arm64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: sudo apt-get update && sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libxkbcommon-dev
+      - name: Build
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          CGO_ENABLED=1 go build -trimpath -ldflags "-s -w -X main.version=$version" -o out/TwinFerry ./cmd/twinferry
+          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$version" -o out/twinferry-sh ./cmd/twinferry-sh
+          bash packaging/package.sh "$version" linux ${{ matrix.arch }} out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-${{ matrix.arch }}
+          path: release/*.tar.gz
+
+  publish:
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+          merge-multiple: true
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd release
+          sha256sum TwinFerry-* > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --title "TwinFerry ${GITHUB_REF_NAME#v}" --generate-notes TwinFerry-* SHA256SUMS.txt
