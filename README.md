@@ -43,7 +43,7 @@ file viewer, installers, macOS builds. See [docs/PROGRESS.md](docs/PROGRESS.md).
 ## Build
 
 Go 1.27 or later. The window version needs a C compiler (CGO); on Linux also
-`libgl1-mesa-dev xorg-dev libxkbcommon-dev`.
+`libgl1-mesa-dev xorg-dev libxkbcommon-dev libwayland-dev`.
 
 ```
 go build ./cmd/twinferry-sh
